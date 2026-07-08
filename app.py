@@ -1,165 +1,147 @@
 import streamlit as st
 import pandas as pd
 import datetime
+import os
+from streamlit_gsheets import GSheetsConnection
 
-# Seiteneinstellungen für mobile Geräte optimieren
-st.set_page_config(page_title="Athletic Logbook", page_icon="🏋️‍♂️", layout="centered")
+# --- 1. PAGE CONFIG & DESIGN ---
+st.set_page_config(page_title="Athletic Logbook", page_icon="⚡", layout="centered")
 
-st.title("🏋️‍♂️ Mein Autoregulierter Trainingsplan")
-st.caption("3-Monats-Blockperiodisierung & ZNS-Management")
+# Custom CSS für einen modernen, sportlichen Dark-Look
+st.markdown("""
+    <style>
+    .main-header { font-size: 2.2rem; font-weight: 800; color: #E2E8F0; margin-bottom: 0px; }
+    .sub-header { font-size: 1rem; color: #94A3B8; margin-bottom: 2rem; }
+    .info-card {
+        background-color: #1E293B; 
+        padding: 20px; 
+        border-radius: 12px; 
+        margin-bottom: 20px;
+        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1);
+    }
+    .badge-heavy { background-color: #EF4444; color: white; padding: 4px 10px; border-radius: 6px; font-weight: bold; font-size: 0.8rem; }
+    .badge-mod { background-color: #F59E0B; color: white; padding: 4px 10px; border-radius: 6px; font-weight: bold; font-size: 0.8rem; }
+    .badge-light { background-color: #10B981; color: white; padding: 4px 10px; border-radius: 6px; font-weight: bold; font-size: 0.8rem; }
+    </style>
+""", unsafe_allow_html=True)
 
-# --- DATENSTRUKTUR (DEINE 3 BLÖCKE) ---
+st.markdown('<p class="main-header">⚡ Athletic Tracker</p>', unsafe_allow_html=True)
+st.markdown('<p class="sub-header">ZNS-Management & Blockperiodisierung</p>', unsafe_allow_html=True)
+
+# --- 2. DATENSTRUKTUR ---
 @st.cache_data
 def get_training_data():
-    # Komprimierte Repräsentation für den Code
-    blocks = {
-        "Block 1: Fokus Breakdance (Monat 1)": {
-            "Montag": ("Breakdance (Power) + Mobility", "Fokus", "Typ A", "90 Min. Erwerb neuer Power Moves. Viele Versuche, lange Pausen. RPE 7.5."),
-            "Dienstag": ("Kraft Unterkörper", "Erhaltung", "Typ A", "3x10 Kniebeugen (RPE 7), 3x10 RDLs, 2x12 Wadenheben. Weit weg vom Muskelversagen."),
-            "Mittwoch": ("Aktive Erholung / Play", "Erholung", "Typ C", "60-90 Min. Lockeres Spielen draußen (Spikeball/Beachvolleyball) aus reinem Spaß."),
-            "Donnerstag": ("Breakdance (Style) + Mobility", "Fokus", "Typ B", "90 Min. Volumen an Toprocks, Footwork & Go-Downs. Musikalität & Flow."),
-            "Freitag": ("Kraft Oberkörper", "Erhaltung", "Typ B", "3x10 Klimmzüge, 3x10 Overhead Press (RPE 7), 3x12 Face Pulls. Core-Fokus."),
-            "Samstag": ("Athletics ODER Cardio", "Erhaltung", "Typ B", "Sprint-Technik: Lauf-ABC, 4x60m Steigerungläufe (80% Speed). FLEX: Durch Hike/Bike ersetzbar."),
-            "Sonntag": ("Absoluter Rest Day", "Erholung", "Typ C", "Passiver Erholungstag. FLEX: Optionale, komplett entspannte Genuss-Wanderung.")
+    return {
+        "Block 1: Fokus Breakdance": {
+            "Montag": ("Breakdance (Power) + Mobility", "Fokus", "Typ A", "Erwerb neuer Power Moves. Viele Versuche, lange Pausen. RPE 7.5."),
+            "Dienstag": ("Kraft Unterkörper", "Erhaltung", "Typ A", "Kniebeugen, RDLs, Waden. Weit weg vom Muskelversagen."),
+            "Mittwoch": ("Aktive Erholung / Play", "Erholung", "Typ C", "Spielen draußen (Spikeball/Beachvolleyball) aus reinem Spaß."),
+            "Donnerstag": ("Breakdance (Style)", "Fokus", "Typ B", "Volumen an Toprocks, Footwork & Go-Downs. Musikalität & Flow."),
+            "Freitag": ("Kraft Oberkörper", "Erhaltung", "Typ B", "Klimmzüge, Overhead Press, Face Pulls. Core-Fokus."),
+            "Samstag": ("Athletics ODER Cardio", "Erhaltung", "Typ B", "Sprint-Technik. FLEX: Durch Hike/Bike ersetzbar."),
+            "Sonntag": ("Absoluter Rest Day", "Erholung", "Typ C", "FLEX: Optionale, komplett entspannte Genuss-Wanderung.")
         },
-        "Block 2: Fokus Kraft & Power (Monat 2)": {
-            "Montag": ("Kraft Unterkörper", "Fokus", "Typ A", "4x8 Kniebeugen (RPE 8), 4x8 Kreuzheben, 3x5 Plyo Box Jumps. Keine Dehnübungen danach!"),
-            "Dienstag": ("Breakdance (Style) + Mobility", "Erhaltung", "Typ B", "75 Min. Lockerer Flow & Übergänge. Wegen Leg Day keine harten Impacts."),
-            "Mittwoch": ("Aktive Erholung / Play", "Erholung", "Typ C", "60-90 Min. Lockere Runde Spikeball oder Volleyball im Sand zur Gelenkentlastung."),
-            "Donnerstag": ("Kraft Oberkörper", "Fokus", "Typ A", "4x8 Weighted Pull-ups (RPE 8), 4x8 Bankdrücken, 3x10 Langhantel-Rudern."),
-            "Freitag": ("Athletics (Sprints)", "Zusatz", "Typ A", "Sprint-Drills, danach 5x30m Startbeschleunigung aus Drei-Punkt-Stand (85% Intensität)."),
-            "Samstag": ("Breakdance (Power) + Mobility", "Erhaltung", "Typ B", "60 Min. Kontrolliertes Wiederholen sicherer Power Moves. Keine Experimente."),
-            "Sonntag": ("Absoluter Rest Day", "Erholung", "Typ C", "FLEX: Lange, entspannte Wanderung gleicht das Ausdauerkonto flexibel aus.")
+        "Block 2: Fokus Kraft & Power": {
+            "Montag": ("Kraft Unterkörper", "Fokus", "Typ A", "Schwere Kniebeugen, Kreuzheben, Box Jumps. Keine Dehnübungen!"),
+            "Dienstag": ("Breakdance (Style)", "Erhaltung", "Typ B", "Lockerer Flow & Übergänge. Wegen Leg Day keine harten Impacts."),
+            "Mittwoch": ("Aktive Erholung / Play", "Erholung", "Typ C", "Lockere Runde Spikeball im Sand zur Gelenkentlastung."),
+            "Donnerstag": ("Kraft Oberkörper", "Fokus", "Typ A", "Weighted Pull-ups, Bankdrücken, Langhantel-Rudern."),
+            "Freitag": ("Athletics (Sprints)", "Zusatz", "Typ A", "Startbeschleunigung aus Drei-Punkt-Stand (85% Intensität)."),
+            "Samstag": ("Breakdance (Power)", "Erhaltung", "Typ B", "Kontrolliertes Wiederholen sicherer Power Moves. Keine Experimente."),
+            "Sonntag": ("Absoluter Rest Day", "Erholung", "Typ C", "FLEX: Lange, entspannte Wanderung gleicht das Ausdauerkonto aus.")
         },
-        "Block 3: Fokus Athletics & Engine (Monat 3)": {
-            "Montag": ("Athletics (Sprints)", "Fokus", "Typ A", "Sprint-Drills. 6x50m Max-Effort Sprints bei 85-90% Intensität. Hohes Gesamtvolumen."),
-            "Dienstag": ("Breakdance (Power & Style)", "Erhaltung", "Typ B", "75 Min. Ausgewogene Session (30 Min Power Moves Basics, 45 Min Style/Footwork)."),
-            "Mittwoch": ("Aktive Erholung / Play", "Erholung", "Typ C", "60-90 Min. Spikeball oder Beachvolleyball. RPE < 7 zur aeroben Regeneration."),
-            "Donnerstag": ("Kraft Ganzkörper (Kompakt)", "Erhaltung", "Typ B", "2x8 Kniebeugen (RPE 7), 2x8 Bankdrücken, 2x8 Klimmzüge. Reiner Reizerhalt."),
-            "Freitag": ("Breakdance (Style) + Mobility", "Erhaltung", "Typ B", "75 Min. Fokus auf Musikalität, Freezes und kreative Übergänge. Niedriger Impact."),
-            "Samstag": ("Cardio (Trailrun / Bike)", "Fokus", "Typ B", "120 Min. Grundlagenausdauer (Zone 2). FLEX: Durch Bergwanderung ersetzbar."),
-            "Sonntag": ("Absoluter Rest Day", "Erholung", "Typ C", "FLEXIBEL: Wandern am Wochenende deckt das Ausdauersoll perfekt ab.")
+        "Block 3: Fokus Athletics & Engine": {
+            "Montag": ("Athletics (Sprints)", "Fokus", "Typ A", "Max-Effort Sprints bei 85-90% Intensität. Hohes Gesamtvolumen."),
+            "Dienstag": ("Breakdance (Power/Style)", "Erhaltung", "Typ B", "Ausgewogene Session (Power Moves Basics & Style/Footwork)."),
+            "Mittwoch": ("Aktive Erholung / Play", "Erholung", "Typ C", "Spikeball/Beachvolleyball. RPE < 7 zur aeroben Regeneration."),
+            "Donnerstag": ("Kraft Ganzkörper", "Erhaltung", "Typ B", "Kompakt: Kniebeugen, Bankdrücken, Klimmzüge. Reiner Reizerhalt."),
+            "Freitag": ("Breakdance (Style)", "Erhaltung", "Typ B", "Musikalität, Freezes, kreative Übergänge. Niedriger Impact."),
+            "Samstag": ("Cardio (Trailrun / Bike)", "Fokus", "Typ B", "Grundlagenausdauer (Zone 2). FLEX: Durch Bergwanderung ersetzbar."),
+            "Sonntag": ("Absoluter Rest Day", "Erholung", "Typ C", "FLEX: Wandern am Wochenende deckt das Ausdauersoll ab.")
         }
     }
-    return blocks
 
 data = get_training_data()
 
-# --- APP NAVIGATION & FILTER ---
-st.header("🎛️ Setup wählen")
-selected_block = st.selectbox("Aktueller Trainings-Block:", list(data.keys()))
-
+# --- 3. UI NAVIGATION ---
 col1, col2 = st.columns(2)
 with col1:
-    woche = st.slider("Trainingswoche:", min_value=1, max_value=4, value=1)
+    selected_block = st.selectbox("📌 Zyklus", list(data.keys()))
+    woche = st.selectbox("📆 Woche", [1, 2, 3, 4], format_func=lambda x: f"Woche {x}")
 with col2:
-    wochentage = list(data[selected_block].keys())
-    # Standardmäßig den heutigen Wochentag auswählen
     heute_idx = datetime.datetime.now().weekday()
-    heute_idx = heute_idx if heute_idx < len(wochentage) else 0
-    selected_day = st.selectbox("Wochentag:", wochentage, index=heute_idx)
+    selected_day = st.selectbox("📍 Wochentag", list(data[selected_block].keys()), index=heute_idx if heute_idx < 7 else 0)
 
-# --- ANZEIGE DER VORGABE ---
-st.divider()
-disziplin, status, typ, basis_vorgabe = data[selected_block][selected_day]
+# Daten abgreifen
+disziplin, status, typ, vorgabe = data[selected_block][selected_day]
 
-st.header(f"📅 Vorgabe für {selected_day}")
-st.subheader(disziplin)
+# --- 4. WORKOUT INFO CARD ---
+st.markdown('<div class="info-card">', unsafe_allow_html=True)
+st.subheader(f"🏋️‍♂️ {disziplin}")
 
-# Visuelle Badges für Status und ZNS-Typ
-c_stat, c_typ = st.columns(2)
-with c_stat:
-    if status == "Fokus":
-        st.success(f"Status: {status}")
-    elif status == "Erhaltung":
-        st.warning(f"Status: {status}")
-    else:
-        st.info(f"Status: {status}")
-        
-with c_typ:
-    if typ == "Typ A":
-        st.error(f"ZNS-Belastung: {typ} (Heavy)")
-    elif typ == "Typ B":
-        st.warning(f"ZNS-Belastung: {typ} (Moderat)")
-    else:
-        st.success(f"ZNS-Belastung: {typ} (Light / Recovery)")
+# ZNS Badge Logik
+badge_class = "badge-heavy" if typ == "Typ A" else "badge-mod" if typ == "Typ B" else "badge-light"
+st.markdown(f'<span class="{badge_class}">🧠 ZNS: {typ}</span> &nbsp;&nbsp; 🎯 <b>Status:</b> {status}', unsafe_allow_html=True)
 
-# Progressions-Anpassung basierend auf der Woche
-st.write("**Deine heutige Trainings-Instruktion:**")
+st.write("") # Spacer
+st.write(f"📝 **Fokus:** {vorgabe}")
+
+# Dynamische Progressions-Tipps je nach Woche
 if woche == 1:
-    st.info(f"**Woche 1 (Akkumulation):** {basis_vorgabe} Fahre hohes Volumen, bleibe aber kontrolliert weit weg vom Versagen.")
+    st.info("💡 **Akkumulation:** Hohes Volumen, moderate Intensität. Finde deinen Groove für den neuen Block.")
 elif woche == 2:
-    st.info(f"**Woche 2 (Intensivierung):** Gewicht/Intensität leicht steigern. Reduziere die Sätze minimal, erhöhe die RPE auf ca. 8-9.")
+    st.info("💡 **Intensivierung:** Gewicht/Tempo leicht erhöhen. RPE geht hoch auf 8-9.")
 elif woche == 3:
-    st.info(f"🔥 **Woche 3 (Peak Performance):** Maximaler Einsatz! Kompakte Session, höchste Lasten/Speeds, lange Erholungspausen. RPE 9.5.")
-elif woche == 4:
-    st.success(f"🧘 **Woche 4 (Strategischer Deload):** Halbierte Satzzahlen, leichte Gewichte (RPE 5-6). Reine Regeneration für dein ZNS!")
-
-# --- INTERAKTIVES TRACKING ---
-st.header("📝 Training loggen")
-
-erledigt = st.radio("Erledigt?", ["Ja, wie vorgegeben", "Nein, Rest Day genommen", "Verschoben / Flex-Tausch"], horizontal=True)
-qualitaet = st.slider("Wie war die Qualität / das Körpergefühl? (1-5)", 1, 5, 3, 
-                      help="5 = Top Flow & Kraftvoll, 3 = Solide/Normal, 1 = Extrem Müde/Abgebrochen")
-
-notizen = st.text_area("Persönliche Notizen (z.B. Gewicht eingetragen, Wanderung statt Cardio, ZNS-Gefühl):", 
-                       placeholder="Hier kannst du festhalten, ob du die Flex-Regeln genutzt hast...")
-
-if st.button("Speichern & Log eintragen"):
-    st.balloons()
-    st.success(f"Erfolgreich gespeichert! Qualität: {qualitaet}/5. Mach weiter so, Sportwissenschaftler!")
-
-# --- ARCHITEKTUR-HINWEIS ---
-st.divider()
-st.caption("💡 **Flex-Tipp:** Wenn du am Wochenende eine lange Bergwanderung machst, logge den Tag als Cardio (Typ B/C erfüllt) und nimm dir unter der Woche dafür einen Tag komplette Ruhe!")
-
-import os
-
-# --- LOGIK ZUM SPEICHERN ---
-log_datei = "mein_logbuch.csv"
-
-# Speichern-Button Logik anpassen
-if st.button("Speichern & Log eintragen"):
-    # Neue Daten als Wörterbuch vorbereiten
-    neuer_eintrag = pd.DataFrame([{
-        "Datum": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
-        "Block": selected_block,
-        "Woche": woche,
-        "Tag": selected_day,
-        "Disziplin": disziplin,
-        "Erledigt": erledigt,
-        "Qualitaet_1_bis_5": qualitaet,
-        "Notizen": notizen
-    }])
-    
-    # In CSV-Datei schreiben (anhängen)
-    if not os.path.isfile(log_datei):
-        neuer_eintrag.to_csv(log_datei, index=False)
-    else:
-        neuer_eintrag.to_csv(log_datei, mode='a', header=False, index=False)
-        
-    st.balloons()
-    st.success("Erfolgreich in der Datenbank gespeichert!")
-
-# --- DATEN ANALYSIEREN & HERUNTERLADEN ---
-st.divider()
-st.header("📊 Daten-Analyse & Export")
-
-if os.path.isfile(log_datei):
-    # Lade die gespeicherten Daten
-    df_logs = pd.read_csv(log_datei)
-    
-    # Zeige eine kleine Vorschau in der App
-    st.write("Deine letzten Einträge:")
-    st.dataframe(df_logs.tail(3))
-    
-    # Download Button für die Excel-Auswertung
-    csv = df_logs.to_csv(index=False).encode('utf-8')
-    st.download_button(
-        label="📥 Komplettes Logbuch als CSV herunterladen (Für Excel)",
-        data=csv,
-        file_name='trainings_analyse.csv',
-        mime='text/csv',
-    )
+    st.error("🔥 **Peak Performance:** All out! Schwerste Lasten, meiste Power. ZNS ist am Limit.")
 else:
-    st.info("Noch keine Trainingsdaten gespeichert.")
+    st.success("🧘 **Deload:** Halbiertes Volumen. Aktive Erholung. Tanke neue Kraft.")
+
+st.markdown('</div>', unsafe_allow_html=True)
+
+# --- 5. LOGGING FORMULAR (Das löst das Duplicate ID Problem) ---
+# WICHTIG: Gib die URL zu deinem Sheet unten bei sheet_url ein!
+sheet_url = "https://docs.google.com/spreadsheets/d/DEINE_SHEET_ID_HIER/edit"
+
+with st.form(key="log_form"):
+    st.subheader("📊 Session eintragen")
+    
+    erledigt = st.radio("Erledigt?", ["✅ Ja", "🔄 Verschoben / Flex", "❌ Nein / Rest Day"], horizontal=True)
+    qualitaet = st.slider("Körpergefühl & Qualität (1=Schlecht, 5=Top Flow)", 1, 5, 3)
+    notizen = st.text_area("Notizen (z.B. Gewichte, Schmerzen, RPE)", placeholder="Lief heute extrem gut...")
+    
+    # Der Submit Button gehört fest zur Form
+    submit_btn = st.form_submit_button("💾 In Google Sheets speichern", use_container_width=True)
+    
+    if submit_btn:
+        try:
+            # Verbindung zu GSheets aufbauen
+            conn = st.connection("gsheets", type=GSheetsConnection)
+            
+            # Bestehende Daten laden
+            try:
+                df_existing = conn.read(spreadsheet=sheet_url, worksheet="Log")
+            except:
+                df_existing = pd.DataFrame(columns=["Datum", "Block", "Woche", "Tag", "Disziplin", "Erledigt", "Qualitaet", "Notizen"])
+            
+            # Neuen Eintrag generieren
+            neuer_eintrag = pd.DataFrame([{
+                "Datum": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+                "Block": selected_block,
+                "Woche": woche,
+                "Tag": selected_day,
+                "Disziplin": disziplin,
+                "Erledigt": erledigt,
+                "Qualitaet": qualitaet,
+                "Notizen": notizen
+            }])
+            
+            # Zusammenfügen und updaten
+            df_updated = pd.concat([df_existing, neuer_eintrag], ignore_index=True)
+            conn.update(spreadsheet=sheet_url, worksheet="Log", data=df_updated)
+            st.cache_data.clear()
+            
+            st.success("✅ Training erfolgreich in der Datenbank geloggt!")
+            st.balloons()
+            
+        except Exception as e:
+            st.error(f"Fehler bei der Verbindung zu Google Sheets. Hast du die Secrets eingerichtet und die Sheet-URL im Code angepasst? Details: {e}")
