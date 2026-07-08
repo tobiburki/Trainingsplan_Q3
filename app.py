@@ -112,3 +112,54 @@ if st.button("Speichern & Log eintragen"):
 # --- ARCHITEKTUR-HINWEIS ---
 st.divider()
 st.caption("💡 **Flex-Tipp:** Wenn du am Wochenende eine lange Bergwanderung machst, logge den Tag als Cardio (Typ B/C erfüllt) und nimm dir unter der Woche dafür einen Tag komplette Ruhe!")
+
+import os
+
+# --- LOGIK ZUM SPEICHERN ---
+log_datei = "mein_logbuch.csv"
+
+# Speichern-Button Logik anpassen
+if st.button("Speichern & Log eintragen"):
+    # Neue Daten als Wörterbuch vorbereiten
+    neuer_eintrag = pd.DataFrame([{
+        "Datum": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "Block": selected_block,
+        "Woche": woche,
+        "Tag": selected_day,
+        "Disziplin": disziplin,
+        "Erledigt": erledigt,
+        "Qualitaet_1_bis_5": qualitaet,
+        "Notizen": notizen
+    }])
+    
+    # In CSV-Datei schreiben (anhängen)
+    if not os.path.isfile(log_datei):
+        neuer_eintrag.to_csv(log_datei, index=False)
+    else:
+        neuer_eintrag.to_csv(log_datei, mode='a', header=False, index=False)
+        
+    st.balloons()
+    st.success("Erfolgreich in der Datenbank gespeichert!")
+
+# --- DATEN ANALYSIEREN & HERUNTERLADEN ---
+st.divider()
+st.header("📊 Daten-Analyse & Export")
+
+if os.path.isfile(log_datei):
+    # Lade die gespeicherten Daten
+    df_logs = pd.read_csv(log_datei)
+    
+    # Zeige eine kleine Vorschau in der App
+    st.write("Deine letzten Einträge:")
+    st.dataframe(df_logs.tail(3))
+    
+    # Download Button für die Excel-Auswertung
+    csv = df_logs.to_csv(index=False).encode('utf-8')
+    st.download_button(
+        label="📥 Komplettes Logbuch als CSV herunterladen (Für Excel)",
+        data=csv,
+        file_name='trainings_analyse.csv',
+        mime='text/csv',
+    )
+else:
+    st.info("Noch keine Trainingsdaten gespeichert.")
